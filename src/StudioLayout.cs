@@ -1,0 +1,26 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+namespace Radar {
+public partial class MainForm {
+ float headerExtra;
+ void UpdateWindowShape(){var old=Region;if(WindowState==FormWindowState.Maximized)Region=null;else using(var path=Visual.Round(new RectangleF(0,0,Width,Height),18))Region=new Region(path);if(old!=null)old.Dispose();}
+ void DrawDecisionNarrow(ChartInk c,float w,float h){
+  Section(c,"把偏好变成可解释的选择","资格、覆盖和未知因素分开呈现",w);
+  c.Button(new RectangleF(w-332,142,137,37),"我的硬条件",ProfileDialog,false,"profile");c.Button(new RectangleF(w-181,142,148,37),"方案与维度",SchemeDialog,false,"scheme");
+  var candidates=snapshot.Positions.Where(p=>watched.Contains(p.Id)).ToList();if(candidates.Count==0){Empty(c,new RectangleF(32,221,w-64,220),"先选择你关心的岗位","关注后自动呈现雷达与评分区间",()=>Go(1),"选择岗位");contentEnd=461;return;}
+  float y=221;var ranked=Decision.Rank(candidates,scheme,profile,false,true);Visual.Card(c.G,new RectangleF(32,y,w-64,220));c.Text("偏好排序 · "+ranked.Count+" 个资料充分的选择",55,y+14,w-110,32,21,Visual.Ink);float ry=y+64;
+  if(ranked.Count==0)c.T.Paragraph(c.G,"尚无岗位同时满足资格状态和70%覆盖。填写评分依据后自动重算。",new RectangleF(55,ry,w-110,100),17,Visual.Muted);
+  foreach(var p in ranked.Take(3)){var s=scores[p.Id];c.Text(p.Title,55,ry,190,31,17,Visual.Ink);float bx=260,bw=w-390;Visual.Fill(c.G,new RectangleF(bx,ry+12,bw,10),Visual.Border,4);Visual.Fill(c.G,new RectangleF(bx+bw*(float)(s.Min??0)/100,ry+11,Math.Max(2,bw*(float)((s.Max??0)-(s.Min??0))/100),12),Visual.Pastel[2],4);if(s.Observed.HasValue)using(var pen=new Pen(Visual.Teal,3))c.G.DrawLine(pen,bx+bw*(float)s.Observed/100,ry+4,bx+bw*(float)s.Observed/100,ry+29);c.Text(F(s.Observed),w-115,ry,72,33,22,Visual.Teal);c.Hit(new RectangleF(50,ry,w-100,34),"rank-"+p.Id,p.Title,"保守区间 "+F(s.Min)+"—"+F(s.Max)+"\n覆盖 "+s.Coverage.ToString("P0"),()=>FocusPosition(p),true);ry+=46;}
+  y+=238;var a=candidates.FirstOrDefault(p=>p.Id==compareA)??candidates[0];var b=candidates.FirstOrDefault(p=>p.Id==compareB)??candidates[Math.Min(1,candidates.Count-1)];compareA=a.Id;compareB=b.Id;Visual.Card(c.G,new RectangleF(32,y,w-64,430));c.Text("同一尺度下比较",55,y+15,w-330,32,21,Visual.Ink);c.Button(new RectangleF(w-264,y+13,209,36),"选择比较岗位",CompareDialog,false,"compare-select");c.Radar(new RectangleF(45,y+62,w*.53f,340),a,b,scheme,RadarDimensions(),"compare-radar");float tx=w*.59f,tw=w-tx-55;c.T.Paragraph(c.G,"A · "+a.Title+"\nB · "+b.Title,new RectangleF(tx,y+90,tw,120),18,Visual.Ink);c.Button(new RectangleF(tx,y+239,tw,39),"填写A评分",()=>ScoreDialog(a),false,"score-a");c.Button(new RectangleF(tx,y+294,tw,39),"填写B评分",()=>ScoreDialog(b),false,"score-b");c.Button(new RectangleF(tx,y+350,tw,39),"雷达展示维度",DimensionDialog,false,"compare-dims");
+  y+=448;int cols=w>790?2:1;float cw=(w-64-16*(cols-1))/cols;int rows=(scheme.Criteria.Count+cols-1)/cols;Visual.Card(c.G,new RectangleF(32,y,w-64,70+rows*93));c.Text("我在意什么 · "+scheme.Name,55,y+13,w-110,33,21,Visual.Ink);for(int i=0;i<scheme.Criteria.Count;i++){var dim=scheme.Criteria[i];float x=55+(i%cols)*(cw+16),yy=y+60+(i/cols)*93;c.Text(dim.Name,x,yy,cw-40,29,17,Visual.Ink);for(int n=0;n<=5;n++){int weight=n;var rr=new RectangleF(x+n*46,yy+35,37,31);c.Button(rr,n.ToString(),()=>{dim.Weight=weight;db.SaveScheme(campaign.Id,scheme);Recalculate();Repaint();},n==dim.Weight,"weight-"+dim.Id+"-"+n);}}
+  y+=90+rows*93;DrawSensitivity(c,w,y,a,b);contentEnd=y+360;
+ }
+ void GrowForFont(float previous){var screen=Screen.FromControl(this).WorkingArea;if(WindowState==FormWindowState.Normal&&fontZoom>previous){float ratio=fontZoom/previous;Size=new Size(Math.Min(screen.Width,(int)Math.Ceiling(Width*ratio)),Math.Min(screen.Height,(int)Math.Ceiling(Height*ratio)));Location=new Point(Math.Max(screen.Left,Math.Min(Left,screen.Right-Width)),Math.Max(screen.Top,Math.Min(Top,screen.Bottom-Height)));}foreach(var f in Application.OpenForms.OfType<Sheet>().ToArray())if(f.OwnerForm==this)f.Reflow(true);}
+ void CompactHeader(ChartInk c,float w){Brand.Draw(c.G,new RectangleF(28,15,36,36));c.Text("岗位雷达",78,14,180,39,24,Visual.Ink,true);c.Text("轻量决策 · 非官方",257,21,w-470,27,14,Visual.Muted);c.Button(new RectangleF(w-120,17,28,35),"−",()=>WindowState=FormWindowState.Minimized,false,"minimize");c.Button(new RectangleF(w-83,17,28,35),"□",()=>WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized,false,"maximize");c.Button(new RectangleF(w-46,17,28,35),"×",()=>Close(),false,"close");
+  float campaignW=w-450;c.Button(new RectangleF(29,69,campaignW,38),campaign==null?"选择活动 / 导入数据":campaign.Name,ChooseCampaign,false,"campaign");float x=campaignW+42;c.Button(new RectangleF(x,69,45,38),"A−",()=>ChangeFont(-10),false,"font-minus");c.Text(((int)Math.Round(fontZoom*100))+"%",x+53,70,63,36,16,Visual.Ink);c.Button(new RectangleF(x+120,69,45,38),"A+",()=>ChangeFont(10),false,"font-plus");c.Button(new RectangleF(x+181,69,92,38),"导入",Import,false,"import");c.Button(new RectangleF(x+286,69,92,38),"演示",Generate,false,"demo");
+  string[] names={"关注分析","发现岗位","全量统计","决策工作台","健康与设置"};x=29;for(int i=0;i<names.Length;i++){int n=i;float bw=type.Width(c.G,names[i],17)+30;c.Button(new RectangleF(x,127,bw,38),names[i],()=>Go(n),page==n&&focusedId==null,"nav-"+n);x+=bw+8;}
+ }
+}
+}

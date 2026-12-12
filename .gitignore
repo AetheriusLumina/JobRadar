@@ -1,0 +1,13 @@
+/release/
+/work/
+/dist/
+/.vs/
+*.user
+*.sqlite*
+*.license
+*.dpapi
+*.pfx
+*.pem
+owner-private/
+owner-tools/
+.env

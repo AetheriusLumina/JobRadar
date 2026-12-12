@@ -1,0 +1,21 @@
+﻿using System;
+using System.Linq;
+using System.Drawing;
+using System.Collections.Generic;
+namespace Radar {
+public partial class MainForm {
+ List<Criterion> RadarDimensions(){var enabled=scheme.Criteria.Where(c=>c.Weight>0).ToList();var selected=Split(db.Get("compare-dims:"+campaign.Id,""));var chosen=enabled.Where(c=>selected.Contains(c.Id)).Take(8).ToList();return chosen.Count>=3?chosen:enabled.Take(8).ToList();}
+ void DimensionDialog(){using(var f=new Sheet(this,"雷达展示维度",760,640)){var enabled=scheme.Criteria.Where(c=>c.Weight>0).ToList();var selected=new HashSet<string>(RadarDimensions().Select(c=>c.Id));f.AddLabel("雷达最多展示8项；总分始终使用全部启用维度。点名称切换，至少保留3项。");foreach(var dim in enabled){var d=dim;var button=new MixedButton(f.TextKit){Text=(selected.Contains(d.Id)?"✓ ":"○ ")+d.Name,Width=f.Inner,Height=(int)(42*fontZoom)};button.Click+=(s,e)=>{if(selected.Contains(d.Id))selected.Remove(d.Id);else selected.Add(d.Id);button.Text=(selected.Contains(d.Id)?"✓ ":"○ ")+d.Name;};f.Body.Controls.Add(button);}f.Command("应用展示维度",()=>{if(selected.Count<3||selected.Count>8)throw new ArgumentException("请选择3–8项");db.Set("compare-dims:"+campaign.Id,string.Join(",",selected));Repaint();f.Close();},true);f.ShowDialog(this);}}
+ class SensitivityData {public Criterion Dim;public List<ScoreResult> A=new List<ScoreResult>(),B=new List<ScoreResult>();public List<double?> Differences=new List<double?>();public double Swing;public bool Flip;}
+ void DrawSensitivity(ChartInk c,float w,float y,Position a,Position b){
+  var copy=Json.Read<Scheme>(Json.Write(scheme));var data=new List<SensitivityData>();double? baseA=Decision.Score(a,scheme).Observed,baseB=Decision.Score(b,scheme).Observed;
+  foreach(var dim in copy.Criteria.Where(d=>d.Weight>0)){int saved=dim.Weight;var row=new SensitivityData{Dim=dim};for(int n=0;n<=5;n++){dim.Weight=n;var sa=Decision.Score(a,copy);var sb=Decision.Score(b,copy);row.A.Add(sa);row.B.Add(sb);row.Differences.Add(sa.Observed-sb.Observed);}dim.Weight=saved;var known=row.Differences.Where(v=>v.HasValue).Select(v=>v.Value).ToList();row.Swing=known.Count==0?0:known.Max()-known.Min();row.Flip=baseA.HasValue&&baseB.HasValue&&known.Any(v=>Math.Sign(v)!=Math.Sign(baseA.Value-baseB.Value));data.Add(row);}
+  var selected=data.OrderByDescending(d=>d.Flip).ThenByDescending(d=>d.Swing).Take(3).ToList();var box=new RectangleF(32,y,w-64,340);Visual.Card(c.G,box);c.Text("权重敏感性 · 自动试算",55,y+13,w-300,35,22,Visual.Ink,true);c.Text("固定其余权重，横轴0–5；纵轴为A−B匹配分。优先展示可能改变排序的维度。",55,y+58,w-110,29,15,Visual.Muted);
+  if(selected.Count==0){c.Text("启用偏好并填写评分后自动计算",55,y+140,w-110,40,18,Visual.Muted);return;}
+  float cw=(box.Width-52)/selected.Count;for(int k=0;k<selected.Count;k++){var d=selected[k];float x=55+k*cw;c.Text(d.Dim.Name+(d.Flip?" · 可反转":""),x,y+107,cw-24,31,18,d.Flip?Visual.Clay:Visual.Ink,true);var plot=new RectangleF(x+36,y+159,cw-72,119);var known=d.Differences.Where(v=>v.HasValue).Select(v=>Math.Abs(v.Value)).ToList();if(known.Count==0){c.Text("缺少可比较评分",x,y+180,cw-25,40,17,Visual.Muted);continue;}double bound=Math.Max(10,Math.Ceiling(known.Max()/10)*10);float zero=plot.Y+plot.Height/2;
+   using(var p=new Pen(Visual.Border))c.G.DrawLine(p,plot.X,zero,plot.Right,zero);c.Text("0",plot.X-27,zero-13,23,26,14,Visual.Muted);c.Text("+"+bound,plot.X-40,plot.Y-9,36,24,13,Visual.Muted);c.Text("−"+bound,plot.X-40,plot.Bottom-14,36,24,13,Visual.Muted);
+   PointF? previous=null;for(int n=0;n<=5;n++){float xx=plot.X+n*plot.Width/5;c.Text(n.ToString(),xx-10,plot.Bottom+8,22,25,15,Visual.Muted);if(!d.Differences[n].HasValue){previous=null;continue;}var point=new PointF(xx,zero-(float)(d.Differences[n].Value/bound)*plot.Height/2);using(var pen=new Pen(Visual.Clay,2)){if(previous.HasValue)c.G.DrawLine(pen,previous.Value,point);}using(var brush=new SolidBrush(Visual.Clay))c.G.FillEllipse(brush,point.X-4,point.Y-4,8,8);if(n==d.Dim.Weight)using(var pen=new Pen(Visual.Ink,1))c.G.DrawEllipse(pen,point.X-7,point.Y-7,14,14);c.Hit(new RectangleF(xx-12,plot.Y-8,24,plot.Height+17),"sensitivity-"+d.Dim.Id+"-"+n,d.Dim.Name+" · 权重 "+n,"A "+F(d.A[n].Observed)+" / B "+F(d.B[n].Observed)+"\nA−B "+d.Differences[n].Value.ToString("F1")+"\n覆盖 "+d.A[n].Coverage.ToString("P0")+" / "+d.B[n].Coverage.ToString("P0")+"\n仅为偏好试算，不改变已保存权重",null,true);previous=point;}
+  }
+ }
+}
+}
